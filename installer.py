@@ -130,6 +130,50 @@ def start_menu_dir() -> Path:
     return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
 
 
+def hook_seelen_icon(exe: Path) -> str:
+    """Seelen UI 的 dock 不会自己读 exe 图标（会显示成系统空白图标），
+    往它的图标包里写一条显式映射；没装 Seelen 就什么都不做。"""
+    try:
+        pack = Path(os.environ["APPDATA"]) / "com.seelen.seelen-ui" / "iconpacks" / "macos-squircle"
+        meta = pack / "metadata.yml"
+        if not meta.exists():
+            return ""
+        src = res_path("app.png")
+        if not src.exists():
+            return ""
+        shutil.copy2(src, pack / "iconforge.png")
+        lines = meta.read_text(encoding="utf-8").splitlines()
+        if not any(l.strip().startswith("entries:") for l in lines):
+            lines.insert(0, "entries:")
+        key = str(exe).lower()
+        hit = None
+        for i, ln in enumerate(lines):
+            if ln.strip().startswith("path:") and ln.split(":", 1)[1].strip().strip("'\"").lower() == key:
+                hit = i
+                break
+        if hit is not None:
+            for j in range(hit, min(hit + 4, len(lines))):
+                if lines[j].strip().startswith("base:"):
+                    lines[j] = "      base: iconforge.png"
+                    break
+        else:
+            lines += ["  - type: unique",
+                      f"    path: '{exe}'",
+                      "    icon:",
+                      "      base: iconforge.png",
+                      "      mask: null"]
+        meta.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        slu = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WindowsApps"
+        for c in slu.glob("Seelen.SeelenUI_*"):
+            exe_slu = c / "slu.exe"
+            if exe_slu.exists():
+                run_hidden([str(exe_slu), "restart"])
+                break
+        return "已写入 Seelen 图标包"
+    except Exception as e:
+        return "Seelen 图标包写入跳过（%s）" % e
+
+
 UNINSTALL_PS1 = r'''# 图标工坊 IconForge 卸载脚本（由安装程序生成，请勿手改）
 $ErrorActionPreference = 'SilentlyContinue'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -192,6 +236,9 @@ class Worker(QObject):
             if self.menu_lnk:
                 make_shortcut(start_menu_dir() / "图标工坊.lnk", exe)
                 make_shortcut(start_menu_dir() / "卸载 图标工坊.lnk", self.target / "uninstall.ps1")
+
+            self.progress.emit(92, "适配 Seelen 桌面 dock 图标…")
+            hook_seelen_icon(exe)
 
             self.progress.emit(94, "登记到「应用和功能」…")
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_KEY) as k:
