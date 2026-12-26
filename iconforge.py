@@ -611,7 +611,7 @@ def _http_get(url: str, timeout: int = 30) -> bytes:
         return r.read()
 
 
-def maci_search(query: str, key: str = "", limit: int = 24):
+def maci_search(query: str, key: str = "", limit: int = 18):
     """走站点自己的搜索接口（不需要 key）；失败且填了官方 key 就回落到官方 API"""
     body = json.dumps({"query": query,
                        "searchOptions": {"page": 1, "hitsPerPage": limit}}).encode("utf-8")
@@ -708,7 +708,7 @@ class _BG(QObject):
 
 
 class _Thumbs(QObject):
-    """逐张把缩略图补上，别等全部下完才显示"""
+    """逐张把缩略图补上，别等全部下完才显示；解码和缩放全在后台线程做，主线程只贴小图"""
     one = pyqtSignal(int, object)
     done = pyqtSignal(int, int)
 
@@ -720,19 +720,30 @@ class _Thumbs(QObject):
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import ThreadPoolExecutor, as_completed
 
         def fetch(i, h):
-            try:
-                self.one.emit(i, _http_get(h.get("lowResPngUrl") or "", timeout=10))
-                return 1
-            except Exception:
-                return 0
+            raw = _http_get(h.get("lowResPngUrl") or "", timeout=12)
+            im = Image.open(io.BytesIO(raw)).convert("RGBA")
+            w, h2 = im.size
+            side = min(w, h2)
+            im = im.crop(((w - side) // 2, (h2 - side) // 2,
+                          (w - side) // 2 + side, (h2 - side) // 2 + side))
+            im = im.resize((88, 88), Image.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="PNG")
+            return i, buf.getvalue()
 
         ok = 0
-        with ThreadPoolExecutor(max_workers=6) as ex:
-            for r in ex.map(lambda a: fetch(*a), list(enumerate(self._hits))):
-                ok += r
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(fetch, i, h) for i, h in enumerate(self._hits)]
+            for f in as_completed(futs):
+                try:
+                    i, data = f.result()
+                except Exception:
+                    continue
+                ok += 1
+                self.one.emit(i, data)
         self.done.emit(len(self._hits), ok)
 
 
@@ -821,6 +832,9 @@ class MacIconsDialog(QDialog):
         self.grid.setGridSize(QSize(122, 116))
         self.grid.setWordWrap(True)
         self.grid.setSpacing(2)
+        self.grid.setUniformItemSizes(False)
+        self.grid.setLayoutMode(QListWidget.LayoutMode.Batched)
+        self.grid.setBatchSize(24)
         lay.addWidget(self.grid, 1)
 
         btns = QHBoxLayout()
@@ -845,11 +859,12 @@ class MacIconsDialog(QDialog):
         self.raise_()
         self.activateWindow()
 
-    def _set_status(self, text, err=False):
+    def _set_status(self, text, err=False, restyle=True):
         self.status.setObjectName("err" if err else "dim")
         self.status.setText(text)
-        self.status.style().unpolish(self.status)
-        self.status.style().polish(self.status)
+        if restyle:
+            self.status.style().unpolish(self.status)
+            self.status.style().polish(self.status)
 
     def do_search(self):
         q = self.ed_q.text().strip()
@@ -878,14 +893,17 @@ class MacIconsDialog(QDialog):
     def _on_hits(self, hits):
         self.btn_search.setEnabled(True)
         self._hits = list(hits)
+        self.grid.setUpdatesEnabled(False)
         self.grid.clear()
         for h in self._hits:
             it = QListWidgetItem(str(h.get("appName", "?")))
+            it.setSizeHint(QSize(112, 104))
             it.setToolTip(f"{h.get('appName','')}\n{h.get('category','')} · 下载 {h.get('downloads',0)} 次")
             it.setData(Qt.ItemDataRole.UserRole, h)
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(Qt.CheckState.Unchecked)
             self.grid.addItem(it)
+        self.grid.setUpdatesEnabled(True)
         if not self._hits:
             self._set_status("没搜到，换个名字试试。", True)
             return
@@ -903,9 +921,9 @@ class MacIconsDialog(QDialog):
             pm = QPixmap()
             if pm.loadFromData(data):
                 it = self.grid.item(idx)
-                it.setIcon(QIcon(pm.scaled(76, 76, Qt.AspectRatioMode.KeepAspectRatio,
-                                           Qt.TransformationMode.SmoothTransformation)))
-                self._set_status(f"找到 {len(self._hits)} 个，正在加载预览 {idx + 1}/{len(self._hits)} …")
+                it.setIcon(QIcon(pm))
+                self._set_status(f"找到 {len(self._hits)} 个，正在加载预览 {idx + 1}/{len(self._hits)} …",
+                                 restyle=False)
 
     def _on_thumbs_done(self, total, ok):
         self._set_status(f"找到 {total} 个（缩略图 {ok} 张），勾选后点右下角下载。")
