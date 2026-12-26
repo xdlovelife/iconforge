@@ -5,6 +5,12 @@
 
 ![主界面](screenshot-main.png)
 
+## 下载
+
+- 安装包（推荐）：[IconForgeSetup.exe](https://github.com/xdlovelife/iconforge/releases/latest/download/IconForgeSetup.exe)
+- 免安装版：[iconforge-1.0.0-win64-portable.zip](https://github.com/xdlovelife/iconforge/releases/latest/download/iconforge-1.0.0-win64-portable.zip)
+- 全部版本见 [Releases](https://github.com/xdlovelife/iconforge/releases)
+
 ## 能做什么
 
 - **满铺不留白 + 真圆角**：先裁掉四周全透明留白，再按比例压圆角，透明底输出，四角真透明（不是画个白角盖住）
