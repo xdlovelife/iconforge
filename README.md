@@ -20,6 +20,16 @@
 2. **桌面被重定向**。桌面在 `D:\Desktop` 时，只扫 `%USERPROFILE%\Desktop` 的刷新通知等于没发。本工具从注册表 `User Shell Folders` 读真实桌面目录（外加公共桌面）。
 3. **快捷方式自己另指定了图标**。`xxx.lnk` 的 IconLocation 若指向某个 `.ico`，优先级高于 exe，换 exe 永远不会变。本工具会检测出来并提示「要不要改回跟随程序图标」。
 
+## 安装（推荐）
+
+下载 `IconForgeSetup.exe`（约 90MB，单文件安装包）双击运行：
+
+- 选安装位置（默认 `%LOCALAPPDATA%\Programs\IconForge`）
+- 自动创建桌面 / 开始菜单快捷方式，并登记到「设置 → 应用 → 已安装的应用」
+- 已安装时窗口里会直接出现「卸载」，卸载会清掉目录、快捷方式和注册表项
+
+也可以用免安装版：解压 `图标工坊-win64.zip`，双击 `图标工坊.exe`。
+
 ## 使用
 
 1. 双击 `图标工坊.exe`
@@ -47,6 +57,15 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed `
 
 > 打包前先 `Remove-Item Env:HTTP_PROXY, Env:HTTPS_PROXY`，否则 PyInstaller 可能报代理相关的 SSL 错误；
 > 覆盖已安装目录前要先把正在运行的旧 exe 结束掉。
+
+打包安装程序（`installer.py`，把上面 `dist\图标工坊` 整个目录当 payload 塞进去，单文件 windowed）：
+
+```powershell
+python -m PyInstaller --noconfirm --clean --onefile --windowed `
+  --icon app.ico --name IconForgeSetup `
+  --add-data "app.png;." --add-data "app.ico;." `
+  --add-data "dist\图标工坊;payload" installer.py
+```
 
 ## 环境
 
